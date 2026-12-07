@@ -2,6 +2,10 @@
 
 A deployable precision-agriculture computer vision web service and Ground Control UI that detects crop rows and weed patches in UAV imagery, projects pixel targets to GPS coordinates, and plans nearest-neighbor robotic actuation paths.
 
+## Live Demo
+
+- **UAV Ground Control Web App (Netlify):** https://autonomous-weed-collection.netlify.app
+
 ## Project Structure
 
 ```text
