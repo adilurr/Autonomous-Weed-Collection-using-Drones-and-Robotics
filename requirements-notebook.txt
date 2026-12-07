@@ -1,0 +1,11 @@
+# Notebook-specific dependencies from weed_detection_yolo8.ipynb
+# Versions pinned where installed in local .venv; unpinned packages are not installed locally.
+numpy==2.4.6
+pillow==11.0.0
+opencv-python-headless==4.10.0.84
+ultralytics
+supervision
+kagglehub
+pandas
+matplotlib
+ipython
