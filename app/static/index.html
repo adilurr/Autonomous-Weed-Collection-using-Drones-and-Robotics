@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Autonomous Weed Collection — UAV Ground Control</title>
+  <style>
+    :root {
+      --bg: #09140e;
+      --panel: #102017;
+      --panel-2: #15291e;
+      --border: #234230;
+      --text: #ecfdf5;
+      --muted: #86a895;
+      --crop: #84cc16;
+      --weed: #f59e0b;
+      --route: #38bdf8;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", system-ui, -apple-system, Segoe UI, sans-serif;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(132, 204, 22, 0.12), transparent 35%),
+        radial-gradient(circle at 88% 8%, rgba(245, 158, 11, 0.08), transparent 32%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: rgba(9, 20, 14, 0.92);
+      backdrop-filter: blur(10px);
+      padding: 14px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--crop);
+    }
+    h1 { margin: 2px 0 0; font-size: 1.35rem; letter-spacing: -0.02em; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 999px;
+      text-decoration: none;
+    }
+    .pill.live { border-color: rgba(132, 204, 22, 0.45); color: var(--crop); }
+    .shell {
+      max-width: 1180px;
+      margin: 20px auto 48px;
+      padding: 0 16px;
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 18px;
+    }
+    @media (max-width: 900px) { .shell { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+    }
+    .examples { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+    .ex-btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 8px;
+      text-align: left;
+      cursor: pointer;
+      font-size: 0.86rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ex-btn:hover { border-color: var(--crop); }
+    .ex-btn small { color: var(--muted); font-family: ui-monospace, monospace; }
+    .dropzone {
+      border: 1.5px dashed var(--border);
+      background: rgba(21, 41, 30, 0.45);
+      border-radius: 10px;
+      padding: 16px 12px;
+      text-align: center;
+      cursor: pointer;
+      margin-bottom: 14px;
+    }
+    .dropzone.dragover { border-color: var(--crop); background: rgba(132, 204, 22, 0.08); }
+    .dropzone p { margin: 0; font-size: 0.86rem; color: var(--muted); }
+    .dropzone strong { color: var(--text); }
+    .tele-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label {
+      font-family: ui-monospace, monospace;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .field input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.86rem;
+      width: 100%;
+    }
+    .run-btn {
+      width: 100%;
+      background: var(--crop);
+      color: #07130a;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 0.94rem;
+      cursor: pointer;
+    }
+    .run-btn:disabled { opacity: 0.55; cursor: wait; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 640px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .kpi .k {
+      font-family: ui-monospace, monospace;
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .kpi .v {
+      font-family: ui-monospace, monospace;
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 3px;
+    }
+    .kpi .v.weed { color: var(--weed); }
+    .kpi .v.crop { color: var(--crop); }
+    .viewport {
+      position: relative;
+      background: #060e0a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-height: 360px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .viewport canvas { max-width: 100%; max-height: 520px; display: block; }
+    .legend {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+    .dl-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+      font-family: ui-monospace, monospace;
+      font-size: 0.75rem;
+    }
+    .dl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .table-wrap {
+      margin-top: 14px;
+      max-height: 240px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: ui-monospace, monospace;
+      font-size: 0.76rem;
+    }
+    th, td {
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(35, 66, 48, 0.55);
+      text-align: left;
+      white-space: nowrap;
+    }
+    th { background: var(--panel-2); color: var(--muted); position: sticky; top: 0; }
+    .tag-weed { color: var(--weed); font-weight: 700; }
+    .tag-crop { color: var(--crop); font-weight: 700; }
+    .err { color: var(--danger); font-family: ui-monospace, monospace; font-size: 0.8rem; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <div class="brand-tag">Precision Agriculture · UAV Vision &amp; Robotic Actuation</div>
+        <h1>Autonomous Weed Collection — Ground Control</h1>
+      </div>
+      <div class="top-actions">
+        <span id="engineBadge" class="pill live">Engine: loading...</span>
+        <a class="pill" href="/docs">API Docs (/docs)</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <aside class="card">
+      <h2>1. UAV Imagery Input</h2>
+      <div id="examplesList" class="examples"></div>
+
+      <div id="dropzone" class="dropzone">
+        <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+        <p><strong>Drop UAV / field photo</strong> or click to browse</p>
+        <p id="fileLabel" style="margin-top:4px;">JPEG, PNG, or WebP (max 8 MB)</p>
+      </div>
+
+      <h2>2. UAV Telemetry &amp; Optics</h2>
+      <div class="tele-grid">
+        <div class="field">
+          <label for="altitude_m">Altitude (m)</label>
+          <input id="altitude_m" type="number" step="0.5" min="1" max="250" value="12.0" />
+        </div>
+        <div class="field">
+          <label for="hfov_deg">Camera HFOV (°)</label>
+          <input id="hfov_deg" type="number" step="1" min="20" max="140" value="78" />
+        </div>
+        <div class="field">
+          <label for="drone_lat">UAV Lat</label>
+          <input id="drone_lat" type="number" step="0.0001" value="31.2554" />
+        </div>
+        <div class="field">
+          <label for="drone_lon">UAV Lon</label>
+          <input id="drone_lon" type="number" step="0.0001" value="75.7049" />
+        </div>
+        <div class="field">
+          <label for="heading_deg">Heading (°)</label>
+          <input id="heading_deg" type="number" step="1" min="0" max="359" value="0" />
+        </div>
+        <div class="field">
+          <label for="confidence_threshold">Min Conf</label>
+          <input id="confidence_threshold" type="number" step="0.05" min="0.05" max="0.99" value="0.35" />
+        </div>
+      </div>
+
+      <button id="analyzeBtn" class="run-btn" type="button">Detect Weeds &amp; Plan Rover Path</button>
+      <p id="errBox" class="err" hidden></p>
+    </aside>
+
+    <section class="card">
+      <h2>3. Field Detection &amp; Robotic Waypoint Plan</h2>
+      <div class="kpis">
+        <div class="kpi"><div class="k">Weeds Targeted</div><div id="kpiWeeds" class="v weed">—</div></div>
+        <div class="kpi"><div class="k">Crop Regions</div><div id="kpiCrops" class="v crop">—</div></div>
+        <div class="kpi"><div class="k">Herbicide Saved</div><div id="kpiSaved" class="v">—</div></div>
+        <div class="kpi"><div class="k">Rover Tour</div><div id="kpiTour" class="v">—</div></div>
+      </div>
+
+      <div class="viewport">
+        <canvas id="overlayCanvas"></canvas>
+      </div>
+
+      <div class="legend">
+        <div>
+          <span><i class="dot" style="background:var(--weed)"></i>Weed Target + Visit Order</span>
+          &nbsp;&nbsp;
+          <span><i class="dot" style="background:var(--crop)"></i>Crop Row</span>
+          &nbsp;&nbsp;
+          <span><i class="dot" style="background:var(--route)"></i>Rover Path</span>
+        </div>
+        <button id="downloadBtn" class="dl-btn" type="button" disabled>Export Waypoints JSON</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Class</th>
+              <th>Conf</th>
+              <th>Offset (E, N)</th>
+              <th>Target GPS</th>
+              <th>Tour</th>
+            </tr>
+          </thead>
+          <tbody id="targetsBody">
+            <tr><td colspan="6" style="color:var(--muted);">Select an example field or upload an image to generate waypoints.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let currentBlob = null;
+    let currentFilename = "field.jpg";
+    let currentImg = null;
+    let lastPayload = null;
+
+    const canvas = document.getElementById("overlayCanvas");
+    const ctx = canvas.getContext("2d");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const errBox = document.getElementById("errBox");
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        document.getElementById("engineBadge").textContent =
+          `Engine: ${data.engine}${data.yolo_weights_loaded ? " (YOLOv8 .pt)" : " (CPU ExG-CV)"}`;
+      } catch {
+        document.getElementById("engineBadge").textContent = "Engine: offline";
+      }
+    }
+
+    async function loadExamples() {
+      const list = document.getElementById("examplesList");
+      try {
+        const res = await fetch("/api/examples");
+        const items = await res.json();
+        list.innerHTML = "";
+        items.forEach((item, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ex-btn";
+          btn.innerHTML = `<span>${item.name}</span><small>UAV Sample</small>`;
+          btn.addEventListener("click", () => selectExample(item));
+          list.appendChild(btn);
+          if (idx === 0) selectExample(item, true);
+        });
+      } catch {
+        list.innerHTML = "<small style='color:var(--muted)'>No built-in samples available.</small>";
+      }
+    }
+
+    async function selectExample(item, autoRun = false) {
+      const res = await fetch(item.url);
+      currentBlob = await res.blob();
+      currentFilename = item.filename;
+      document.getElementById("fileLabel").textContent = `Loaded: ${item.filename}`;
+      await previewBlob(currentBlob);
+      if (autoRun) await runAnalysis();
+    }
+
+    function previewBlob(blob) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          currentImg = img;
+          canvas.width = img.width;
+          canvas.height = img.height;
+          ctx.drawImage(img, 0, 0);
+          resolve();
+        };
+        img.src = URL.createObjectURL(blob);
+      });
+    }
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files[0]) await handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", async () => {
+      if (fileInput.files[0]) await handleFile(fileInput.files[0]);
+    });
+
+    async function handleFile(file) {
+      currentBlob = file;
+      currentFilename = file.name;
+      document.getElementById("fileLabel").textContent = `Selected: ${file.name}`;
+      await previewBlob(file);
+    }
+
+    function drawOverlay(data) {
+      if (!currentImg) return;
+      canvas.width = currentImg.width;
+      canvas.height = currentImg.height;
+      ctx.drawImage(currentImg, 0, 0);
+
+      // Draw rover tour path across ordered weed centroids starting at image center nadir.
+      const weeds = data.detections
+        .filter((d) => d.label === "weed" && d.visit_order != null)
+        .sort((a, b) => a.visit_order - b.visit_order);
+
+      if (weeds.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(canvas.width / 2, canvas.height / 2);
+        weeds.forEach((w) => ctx.lineTo(w.centroid_px[0], w.centroid_px[1]));
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      data.detections.forEach((d) => {
+        const [x1, y1, x2, y2] = d.box;
+        const isWeed = d.label === "weed";
+        const color = isWeed ? "#f59e0b" : "#84cc16";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = isWeed ? 3 : 2;
+        ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+        const tag = isWeed && d.visit_order
+          ? `#${d.visit_order} weed ${(d.confidence * 100).toFixed(0)}%`
+          : `crop ${(d.confidence * 100).toFixed(0)}%`;
+        ctx.font = "bold 13px ui-monospace, monospace";
+        const tw = ctx.measureText(tag).width + 10;
+        const ty = Math.max(18, y1);
+        ctx.fillStyle = color;
+        ctx.fillRect(x1, ty - 18, tw, 18);
+        ctx.fillStyle = "#08120c";
+        ctx.fillText(tag, x1 + 5, ty - 4);
+      });
+    }
+
+    async function runAnalysis() {
+      if (!currentBlob) return;
+      errBox.hidden = true;
+      analyzeBtn.disabled = true;
+
+      const fd = new FormData();
+      fd.append("file", currentBlob, currentFilename);
+      ["altitude_m", "hfov_deg", "drone_lat", "drone_lon", "heading_deg", "confidence_threshold"].forEach((id) => {
+        fd.append(id, document.getElementById(id).value);
+      });
+
+      try {
+        const res = await fetch("/analyze", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(JSON.stringify(data.detail || "Analysis failed"));
+
+        lastPayload = data;
+        downloadBtn.disabled = false;
+
+        document.getElementById("kpiWeeds").textContent = data.summary.weed_count;
+        document.getElementById("kpiCrops").textContent = data.summary.crop_count;
+        document.getElementById("kpiSaved").textContent = `${data.summary.estimated_herbicide_saved_pct}%`;
+        document.getElementById("kpiTour").textContent = `${data.summary.rover_path_length_m} m`;
+
+        drawOverlay(data);
+
+        const body = document.getElementById("targetsBody");
+        if (data.detections.length === 0) {
+          body.innerHTML = "<tr><td colspan='6' style='color:var(--muted)'>No detections above threshold.</td></tr>";
+        } else {
+          body.innerHTML = data.detections.map((d) => `
+            <tr>
+              <td>${d.id}</td>
+              <td class="${d.label === "weed" ? "tag-weed" : "tag-crop"}">${d.label}</td>
+              <td>${(d.confidence * 100).toFixed(1)}%</td>
+              <td>${d.offset_m.dx_east_m}m, ${d.offset_m.dy_north_m}m</td>
+              <td>${d.target_lat.toFixed(6)}, ${d.target_lon.toFixed(6)}</td>
+              <td>${d.visit_order != null ? "#" + d.visit_order : "—"}</td>
+            </tr>
+          `).join("");
+        }
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      } finally {
+        analyzeBtn.disabled = false;
+      }
+    }
+
+    analyzeBtn.addEventListener("click", runAnalysis);
+    downloadBtn.addEventListener("click", () => {
+      if (!lastPayload) return;
+      const blob = new Blob([JSON.stringify(lastPayload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "weed-mission-waypoints.json";
+      a.click();
+    });
+
+    loadHealth();
+    loadExamples();
+  </script>
+</body>
+</html>

@@ -1,60 +1,68 @@
-# Autonomous Weed Collection using Drones and Robotics
+# Autonomous Weed Collection using Drones & Robotics
 
-## Overview
+A deployable precision-agriculture computer vision web service and Ground Control UI that detects crop rows and weed patches in UAV imagery, projects pixel targets to GPS coordinates, and plans nearest-neighbor robotic actuation paths.
 
-This project explores the integration of Artificial Intelligence, Computer Vision, Drones, and Robotics to automate weed detection and collection in agricultural environments.
+## Project Structure
 
-The goal is to reduce manual labor, improve farming efficiency, and support precision agriculture through intelligent autonomous systems.
+```text
+Autonomous-Weed-Collection-using-Drones-and-Robotics/
+├── app/
+│   ├── main.py              # FastAPI service (/, /health, /api/examples, /analyze, /docs)
+│   ├── detector.py          # Dual-engine detector (custom YOLOv8 .pt or CPU ExG-CV)
+│   ├── telemetry.py         # Pixel-to-GPS ground projection and nearest-neighbor tour planner
+│   ├── schemas.py           # Pydantic validation models
+│   └── static/
+│       ├── index.html       # UAV Ground Control & waypoint planner UI
+│       └── examples/        # Built-in aerial field sample scenes
+├── tests/
+│   └── test_app.py          # Pytest API, validation, and projection tests
+├── .github/workflows/ci.yml # CI test, Python package build, GHCR image & release
+├── Dockerfile               # Production container (respects $PORT, defaults to 8000)
+├── docker-compose.yml       # Local container run
+├── pyproject.toml           # Python packaging metadata
+├── requirements.txt         # Runtime and test dependencies
+├── train.py                 # Optional YOLOv8 training CLI for GPU + WeedCrop dataset
+├── Research_Paper.pdf       # Accompanying research paper
+└── weed_detection_yolo8.ipynb
+```
 
-## Problem Statement
+## Detection Modes
 
-Weed growth negatively impacts crop productivity by competing for nutrients, water, and sunlight. Traditional weed removal methods are labor-intensive and time-consuming.
+- **Default (`exg-cv`):** CPU-friendly Excess Green Index (`ExG = 2G - R - B`) + HSV vegetation segmentation + crop-row alignment classifier. Runs out of the box with zero GPU or external weights required.
+- **Custom YOLOv8 (`yolov8`):** Install optional extras (`pip install ".[yolo]"`) and set `YOLO_MODEL_PATH=/path/to/best.pt` to run fine-tuned YOLOv8 weights from `train.py` or `weed_detection_yolo8.ipynb`.
 
-This project aims to automate weed identification and collection using AI-powered drones and robotic systems.
+## Quick Start (Local)
 
-## Features
+```bash
+python -m venv .venv
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# Linux/macOS:
+# source .venv/bin/activate
 
-- Automated weed detection using Computer Vision
-- AI-based image analysis
-- Autonomous navigation support
-- Weed localization and identification
-- Agricultural automation concept
-- Scalable precision farming solution
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
 
-## Technologies Used
+- **Ground Control UI:** `http://localhost:8000/`
+- **Swagger API Docs:** `http://localhost:8000/docs`
+- **Health Check:** `http://localhost:8000/health`
 
-- Python
-- OpenCV
-- Machine Learning
-- Computer Vision
-- Robotics Concepts
-- Drone-based Monitoring
+## Run Tests
 
-## Workflow
+```bash
+python -m pytest -v
+```
 
-1. Capture field images using drone cameras.
-2. Process images using computer vision techniques.
-3. Detect and classify weeds.
-4. Identify weed locations.
-5. Assist robotic systems in weed collection.
+## Docker Deployment
 
-## Applications
+```bash
+docker compose up --build
+```
 
-- Smart Agriculture
-- Precision Farming
-- Farm Automation
-- Crop Monitoring
+Or pull from GitHub Packages (`ghcr.io`):
 
-## Future Improvements
-
-- Deep Learning-based weed classification
-- Real-time drone deployment
-- GPS-based navigation
-- IoT integration
-- Autonomous robotic weed removal
-
-## Author
-
-Adilur Rahman
-
-GitHub: https://github.com/adilurr
+```bash
+docker pull ghcr.io/adilurr/autonomous-weed-collection-using-drones-and-robotics:latest
+docker run -p 8000:8000 -e PORT=8000 ghcr.io/adilurr/autonomous-weed-collection-using-Drones-and-Robotics:latest
+```
