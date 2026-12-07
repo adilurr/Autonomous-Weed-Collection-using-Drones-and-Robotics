@@ -253,8 +253,8 @@
         <h1>Autonomous Weed Collection — Ground Control</h1>
       </div>
       <div class="top-actions">
-        <span id="engineBadge" class="pill live">Engine: loading...</span>
-        <a class="pill" href="/docs">API Docs (/docs)</a>
+        <span id="engineBadge" class="pill live">Engine: initializing...</span>
+        <a id="docsLink" class="pill" href="https://github.com/adilurr/Autonomous-Weed-Collection-using-Drones-and-Robotics" target="_blank" rel="noreferrer">GitHub Repo</a>
       </div>
     </div>
   </header>
@@ -347,6 +347,13 @@
   </main>
 
   <script>
+    const STATIC_EXAMPLES = [
+      { name: "Cotton Interrow", filename: "cotton_interrow.jpg", url: "examples/cotton_interrow.jpg" },
+      { name: "Dense Weed Patch", filename: "dense_weed_patch.jpg", url: "examples/dense_weed_patch.jpg" },
+      { name: "Maize Rows", filename: "maize_rows.jpg", url: "examples/maize_rows.jpg" },
+    ];
+
+    let backendOnline = false;
     let currentBlob = null;
     let currentFilename = "field.jpg";
     let currentImg = null;
@@ -361,32 +368,45 @@
     async function loadHealth() {
       try {
         const res = await fetch("/health");
+        const ct = res.headers.get("content-type") || "";
+        if (!res.ok || !ct.includes("application/json")) throw new Error("not fastapi");
         const data = await res.json();
+        backendOnline = true;
         document.getElementById("engineBadge").textContent =
-          `Engine: ${data.engine}${data.yolo_weights_loaded ? " (YOLOv8 .pt)" : " (CPU ExG-CV)"}`;
+          `Engine: ${data.engine}${data.yolo_weights_loaded ? " (YOLOv8 .pt)" : " (FastAPI ExG-CV)"}`;
+        const docsLink = document.getElementById("docsLink");
+        docsLink.href = "/docs";
+        docsLink.textContent = "API Docs (/docs)";
+        docsLink.removeAttribute("target");
       } catch {
-        document.getElementById("engineBadge").textContent = "Engine: offline";
+        backendOnline = false;
+        document.getElementById("engineBadge").textContent = "Engine: browser-exg-cv (Client-Side)";
       }
     }
 
     async function loadExamples() {
       const list = document.getElementById("examplesList");
+      let items = STATIC_EXAMPLES;
       try {
         const res = await fetch("/api/examples");
-        const items = await res.json();
-        list.innerHTML = "";
-        items.forEach((item, idx) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "ex-btn";
-          btn.innerHTML = `<span>${item.name}</span><small>UAV Sample</small>`;
-          btn.addEventListener("click", () => selectExample(item));
-          list.appendChild(btn);
-          if (idx === 0) selectExample(item, true);
-        });
+        const ct = res.headers.get("content-type") || "";
+        if (res.ok && ct.includes("application/json")) {
+          const parsed = await res.json();
+          if (Array.isArray(parsed) && parsed.length > 0) items = parsed;
+        }
       } catch {
-        list.innerHTML = "<small style='color:var(--muted)'>No built-in samples available.</small>";
+        // Use built-in static examples when hosted on Netlify or GitHub Pages.
       }
+      list.innerHTML = "";
+      items.forEach((item, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ex-btn";
+        btn.innerHTML = `<span>${item.name}</span><small>UAV Sample</small>`;
+        btn.addEventListener("click", () => selectExample(item));
+        list.appendChild(btn);
+        if (idx === 0) selectExample(item, true);
+      });
     }
 
     async function selectExample(item, autoRun = false) {
@@ -433,13 +453,276 @@
       await previewBlob(file);
     }
 
+    // Pure-JS client-side ExG + Otsu + HSV + Connected Components + Telemetry fallback
+    function otsuThreshold(hist, total) {
+      let sum = 0;
+      for (let i = 0; i < 256; i++) sum += i * hist[i];
+      let sumB = 0, wB = 0, maxVar = -1, thresh = 128;
+      for (let t = 0; t < 256; t++) {
+        wB += hist[t];
+        if (wB === 0) continue;
+        const wF = total - wB;
+        if (wF === 0) break;
+        sumB += t * hist[t];
+        const mB = sumB / wB;
+        const mF = (sum - sumB) / wF;
+        const v = wB * wF * (mB - mF) * (mB - mF);
+        if (v > maxVar) { maxVar = v; thresh = t; }
+      }
+      return thresh;
+    }
+
+    function rgbToHsvOpenCV(r, g, b) {
+      const rf = r / 255, gf = g / 255, bf = b / 255;
+      const mx = Math.max(rf, gf, bf), mn = Math.min(rf, gf, bf);
+      const d = mx - mn;
+      let h = 0;
+      if (d > 0) {
+        if (mx === rf) h = ((gf - bf) / d) % 6;
+        else if (mx === gf) h = (bf - rf) / d + 2;
+        else h = (rf - gf) / d + 4;
+        h *= 30;
+        if (h < 0) h += 180;
+      }
+      const s = mx === 0 ? 0 : (d / mx) * 255;
+      const v = mx * 255;
+      return [h, s, v];
+    }
+
+    function morphPass(src, w, h, erode) {
+      const dst = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let hit = erode ? 1 : 0;
+          for (let dy = -2; dy <= 2; dy++) {
+            const yy = y + dy;
+            if (yy < 0 || yy >= h) { if (erode) { hit = 0; break; } continue; }
+            for (let dx = -2; dx <= 2; dx++) {
+              const xx = x + dx;
+              if (xx < 0 || xx >= w) { if (erode) { hit = 0; break; } continue; }
+              const val = src[yy * w + xx];
+              if (erode && val === 0) { hit = 0; break; }
+              if (!erode && val === 1) { hit = 1; break; }
+            }
+            if ((erode && hit === 0) || (!erode && hit === 1)) break;
+          }
+          dst[y * w + x] = hit;
+        }
+      }
+      return dst;
+    }
+
+    function analyzeInBrowser(img, telemetry) {
+      const t0 = performance.now();
+      const w = img.width, h = img.height;
+      const off = document.createElement("canvas");
+      off.width = w;
+      off.height = h;
+      const octx = off.getContext("2d");
+      octx.drawImage(img, 0, 0);
+      const rgba = octx.getImageData(0, 0, w, h).data;
+
+      const total = w * h;
+      const exgVals = new Float32Array(total);
+      const exgNorm = new Uint8Array(total);
+      const hist = new Uint32Array(256);
+
+      for (let i = 0; i < total; i++) {
+        const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+        const exg = 2.0 * g - r - b;
+        exgVals[i] = exg;
+        const bin = Math.max(0, Math.min(255, Math.round((exg + 255.0) / 765.0 * 255.0)));
+        exgNorm[i] = bin;
+        hist[bin]++;
+      }
+
+      const otsu = otsuThreshold(hist, total);
+      let rawMask = new Uint8Array(total);
+      for (let i = 0; i < total; i++) {
+        if (exgNorm[i] > otsu && exgVals[i] > 12.0) {
+          const [hue, sat, val] = rgbToHsvOpenCV(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
+          if (hue >= 25 && hue <= 98 && sat >= 32 && val >= 28) rawMask[i] = 1;
+        }
+      }
+
+      // Morphological open then close (5x5)
+      let mask = morphPass(rawMask, w, h, true);
+      mask = morphPass(mask, w, h, false);
+      mask = morphPass(mask, w, h, false);
+      mask = morphPass(mask, w, h, true);
+
+      let vegCount = 0;
+      const rowProfile = new Float32Array(h);
+      const colProfile = new Float32Array(w);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const v = mask[y * w + x];
+          if (v) { vegCount++; rowProfile[y] += 1 / w; colProfile[x] += 1 / h; }
+        }
+      }
+      const vegPct = Math.round((vegCount * 10000) / Math.max(total, 1)) / 100;
+
+      const std = (arr) => {
+        let m = 0;
+        for (let i = 0; i < arr.length; i++) m += arr[i];
+        m /= arr.length;
+        let s = 0;
+        for (let i = 0; i < arr.length; i++) s += (arr[i] - m) ** 2;
+        return [m, Math.sqrt(s / arr.length)];
+      };
+      const [rowMean, rowStd] = std(rowProfile);
+      const [colMean, colStd] = std(colProfile);
+      const useHoriz = rowStd >= colStd;
+      const profile = useHoriz ? rowProfile : colProfile;
+      const peakThresh = Math.max((useHoriz ? rowMean : colMean) + 0.55 * (useHoriz ? rowStd : colStd), 0.16);
+
+      const visited = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      const minArea = Math.max(90, 0.0008 * total);
+      const rawDetections = [];
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const startIdx = y * w + x;
+          if (!mask[startIdx] || visited[startIdx]) continue;
+          let head = 0, tail = 0;
+          queue[tail++] = startIdx;
+          visited[startIdx] = 1;
+          let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+
+          while (head < tail) {
+            const cur = queue[head++];
+            const cy = Math.floor(cur / w), cx = cur % w;
+            area++;
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = cy + dy;
+              if (ny < 0 || ny >= h) continue;
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = cx + dx;
+                if (nx < 0 || nx >= w) continue;
+                const nIdx = ny * w + nx;
+                if (mask[nIdx] && !visited[nIdx]) {
+                  visited[nIdx] = 1;
+                  queue[tail++] = nIdx;
+                }
+              }
+            }
+          }
+
+          if (area < minArea) continue;
+          const bw = maxX - minX + 1, bh = maxY - minY + 1;
+          const cx = (minX + maxX + 1) / 2.0, cy = (minY + maxY + 1) / 2.0;
+          const axisCoord = Math.min(Math.max(Math.round(useHoriz ? cy : cx), 0), profile.length - 1);
+          const bandDensity = profile[axisCoord];
+          const rectArea = Math.max(bw * bh, 1);
+          const solidity = Math.min(1.0, area / rectArea);
+          const aspect = Math.max(bw, bh) / Math.max(Math.min(bw, bh), 1);
+
+          const onCropRow = bandDensity >= peakThresh && (
+            (bw > w * 0.28 && useHoriz) || (bh > h * 0.28 && !useHoriz) || (area > 0.012 * total && solidity > 0.58)
+          );
+
+          let label, conf;
+          if (onCropRow) {
+            label = "crop";
+            conf = Math.min(0.96, 0.58 + 0.35 * Math.min(bandDensity / Math.max(peakThresh, 1e-3), 1.2));
+          } else {
+            label = "weed";
+            const offRow = Math.max(0.0, 1.0 - bandDensity / Math.max(peakThresh, 0.2));
+            const irreg = Math.max(0.0, 1.0 - solidity) * 0.5 + Math.min(aspect / 6.0, 0.25);
+            conf = Math.min(0.95, 0.45 + 0.32 * offRow + 0.25 * irreg);
+          }
+          if (conf < telemetry.confidence_threshold) continue;
+          rawDetections.push({
+            label,
+            confidence: Math.round(conf * 10000) / 10000,
+            box: [minX, minY, maxX + 1, maxY + 1],
+            area_px: area,
+          });
+        }
+      }
+
+      rawDetections.sort((a, b) => b.confidence - a.confidence);
+      const gsdM = (2.0 * telemetry.altitude_m * Math.tan((telemetry.hfov_deg * Math.PI) / 360.0)) / Math.max(w, 1);
+      const theta = (telemetry.heading_deg * Math.PI) / 180.0;
+      const latRad = (telemetry.drone_lat * Math.PI) / 180.0;
+      const R = 6378137.0;
+
+      let weedAreaPx = 0;
+      const detections = rawDetections.map((d, i) => {
+        const cx = Math.round(((d.box[0] + d.box[2]) / 2.0) * 100) / 100;
+        const cy = Math.round(((d.box[1] + d.box[3]) / 2.0) * 100) / 100;
+        const imgDx = (cx - w / 2.0) * gsdM;
+        const imgDy = (h / 2.0 - cy) * gsdM;
+        const dxEast = imgDx * Math.cos(theta) + imgDy * Math.sin(theta);
+        const dyNorth = -imgDx * Math.sin(theta) + imgDy * Math.cos(theta);
+        const dLat = (dyNorth / R) * (180.0 / Math.PI);
+        const dLon = (dxEast / (R * Math.max(Math.cos(latRad), 1e-6))) * (180.0 / Math.PI);
+        if (d.label === "weed") weedAreaPx += d.area_px;
+        return {
+          id: i + 1,
+          label: d.label,
+          confidence: d.confidence,
+          box: d.box,
+          centroid_px: [cx, cy],
+          area_px: d.area_px,
+          offset_m: { dx_east_m: Math.round(dxEast * 1000) / 1000, dy_north_m: Math.round(dyNorth * 1000) / 1000 },
+          target_lat: Math.round((telemetry.drone_lat + dLat) * 1e7) / 1e7,
+          target_lon: Math.round((telemetry.drone_lon + dLon) * 1e7) / 1e7,
+          visit_order: null,
+        };
+      });
+
+      // Greedy nearest-neighbor tour for weed targets
+      const remaining = new Set(detections.map((d, idx) => d.label === "weed" ? idx : -1).filter((idx) => idx >= 0));
+      let curX = 0, curY = 0, tourDist = 0, step = 1;
+      while (remaining.size > 0) {
+        let bestIdx = -1, bestDist = Infinity;
+        for (const idx of remaining) {
+          const dist = Math.hypot(detections[idx].offset_m.dx_east_m - curX, detections[idx].offset_m.dy_north_m - curY);
+          if (dist < bestDist) { bestDist = dist; bestIdx = idx; }
+        }
+        tourDist += bestDist;
+        detections[bestIdx].visit_order = step++;
+        curX = detections[bestIdx].offset_m.dx_east_m;
+        curY = detections[bestIdx].offset_m.dy_north_m;
+        remaining.delete(bestIdx);
+      }
+
+      const weedCount = detections.filter((d) => d.label === "weed").length;
+      const cropCount = detections.filter((d) => d.label === "crop").length;
+      const weedCovPct = Math.round((weedAreaPx * 10000) / Math.max(total, 1)) / 100;
+      const savedPct = Math.round(Math.max(0, 100 - weedCovPct) * 100) / 100;
+
+      return {
+        engine: "browser-exg-cv",
+        width: w,
+        height: h,
+        inference_time_ms: Math.round((performance.now() - t0) * 100) / 100,
+        summary: {
+          total_detections: detections.length,
+          weed_count: weedCount,
+          crop_count: cropCount,
+          vegetation_coverage_pct: vegPct,
+          weed_coverage_pct: weedCovPct,
+          estimated_herbicide_saved_pct: savedPct,
+          gsd_cm_per_px: Math.round(gsdM * 100000) / 1000,
+          rover_path_length_m: Math.round(tourDist * 1000) / 1000,
+        },
+        detections,
+      };
+    }
+
     function drawOverlay(data) {
       if (!currentImg) return;
       canvas.width = currentImg.width;
       canvas.height = currentImg.height;
       ctx.drawImage(currentImg, 0, 0);
 
-      // Draw rover tour path across ordered weed centroids starting at image center nadir.
       const weeds = data.detections
         .filter((d) => d.label === "weed" && d.visit_order != null)
         .sort((a, b) => a.visit_order - b.visit_order);
@@ -482,16 +765,27 @@
       errBox.hidden = true;
       analyzeBtn.disabled = true;
 
-      const fd = new FormData();
-      fd.append("file", currentBlob, currentFilename);
-      ["altitude_m", "hfov_deg", "drone_lat", "drone_lon", "heading_deg", "confidence_threshold"].forEach((id) => {
-        fd.append(id, document.getElementById(id).value);
-      });
-
       try {
-        const res = await fetch("/analyze", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok) throw new Error(JSON.stringify(data.detail || "Analysis failed"));
+        let data;
+        if (backendOnline) {
+          const fd = new FormData();
+          fd.append("file", currentBlob, currentFilename);
+          ["altitude_m", "hfov_deg", "drone_lat", "drone_lon", "heading_deg", "confidence_threshold"].forEach((id) => {
+            fd.append(id, document.getElementById(id).value);
+          });
+          const res = await fetch("/analyze", { method: "POST", body: fd });
+          data = await res.json();
+          if (!res.ok) throw new Error(JSON.stringify(data.detail || "Analysis failed"));
+        } else {
+          data = analyzeInBrowser(currentImg, {
+            altitude_m: Number(document.getElementById("altitude_m").value),
+            hfov_deg: Number(document.getElementById("hfov_deg").value),
+            drone_lat: Number(document.getElementById("drone_lat").value),
+            drone_lon: Number(document.getElementById("drone_lon").value),
+            heading_deg: Number(document.getElementById("heading_deg").value),
+            confidence_threshold: Number(document.getElementById("confidence_threshold").value),
+          });
+        }
 
         lastPayload = data;
         downloadBtn.disabled = false;
@@ -536,8 +830,10 @@
       a.click();
     });
 
-    loadHealth();
-    loadExamples();
+    (async () => {
+      await loadHealth();
+      await loadExamples();
+    })();
   </script>
 </body>
 </html>
