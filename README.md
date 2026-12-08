@@ -65,6 +65,8 @@ flowchart LR
 
 ## Limitations
 
-- **Default `exg-cv` vs. trained YOLOv8:** Without mounted `best.pt` weights, the deployed app runs CPU Excess Green (`ExG = 2G - R - B`) + HSV + crop-row alignment heuristics rather than a learned YOLOv8 model; dense overlapping canopies or non-row fields can misclassify crops and weeds.
-- **Notebook metrics not locally reproducible:** As recorded in [BENCHMARKS.md](BENCHMARKS.md), the `WeedCrop` Kaggle dataset and `best.pt` weights are not stored in the repository, so held-out mAP/precision/recall cannot be reproduced locally.
+- **Classical detector in live demo:** Without mounted custom weights, the live demo and default server run the classical CPU Excess Green (`ExG = 2G - R - B`) + HSV + crop-row alignment detector (`exg-cv`) rather than YOLOv8; dense overlapping canopies or non-row fields can misclassify crops and weeds.
+- **YOLOv8 weights not included:** YOLOv8 inference requires trained `.pt` weights (`best.pt`), which are not included in the repository.
+- **No held-out metrics reported:** As recorded in [BENCHMARKS.md](BENCHMARKS.md), the `WeedCrop` Kaggle dataset and trained `best.pt` weights are absent from the repo, so no held-out mAP, precision, or recall numbers are reported.
+- **Ultralytics licensing:** Optional YOLOv8 support (`ultralytics`) is licensed under **AGPL-3.0** (not MIT).
 - **Nadir flat-ground assumption:** GPS waypoint projection assumes a nadir-pointing camera over flat terrain without lens distortion or gimbal pitch/roll compensation.
